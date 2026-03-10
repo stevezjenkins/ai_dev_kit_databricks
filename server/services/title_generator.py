@@ -12,65 +12,23 @@ import logging
 import os
 from typing import Optional
 
-import anthropic
+from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
 
 
 def _get_model() -> str:
-  """Get the model to use for title generation.
-
-  Uses ANTHROPIC_MODEL_MINI for efficiency (title generation is a simple task).
-  Falls back to ANTHROPIC_MODEL if mini not set.
-  """
-  return os.environ.get(
-    'ANTHROPIC_MODEL_MINI',
-    os.environ.get('ANTHROPIC_MODEL', 'databricks-claude-sonnet-4-5')
-  )
+  """Get the model to use for title generation."""
+  return os.environ.get('LM_STUDIO_MODEL', 'openai/gpt-oss-20b')
 
 
 def _create_client(
   databricks_host: Optional[str] = None,
   databricks_token: Optional[str] = None,
-) -> anthropic.AsyncAnthropic:
-  """Create an Anthropic client configured for the current context.
-
-  When databricks_host and databricks_token are provided, configures the client
-  to use Databricks FMAPI. Otherwise falls back to direct Anthropic API.
-
-  Args:
-      databricks_host: Databricks workspace URL (e.g., https://xxx.cloud.databricks.com)
-      databricks_token: User's Databricks OAuth or PAT token
-
-  Returns:
-      Configured AsyncAnthropic client
-  """
-  # Check if we should use Databricks FMAPI
-  if databricks_host and databricks_token:
-    # Build Databricks model serving endpoint URL
-    # Format: https://<workspace>/serving-endpoints/anthropic
-    host = databricks_host.replace('https://', '').replace('http://', '').rstrip('/')
-    base_url = f'https://{host}/serving-endpoints/anthropic'
-
-    return anthropic.AsyncAnthropic(
-      api_key=databricks_token,
-      base_url=base_url,
-    )
-
-  # Fall back to environment-based configuration
-  api_key = os.environ.get('ANTHROPIC_API_KEY')
-  base_url = os.environ.get('ANTHROPIC_BASE_URL')
-  auth_token = os.environ.get('ANTHROPIC_AUTH_TOKEN')
-
-  if base_url:
-    # Databricks FMAPI mode via environment
-    return anthropic.AsyncAnthropic(
-      api_key=auth_token or api_key or 'unused',
-      base_url=base_url,
-    )
-
-  # Direct Anthropic API
-  return anthropic.AsyncAnthropic(api_key=api_key)
+) -> AsyncOpenAI:
+  """Create an OpenAI-compatible client pointing at LM Studio."""
+  base_url = os.environ.get('LM_STUDIO_URL', 'http://localhost:1234/v1')
+  return AsyncOpenAI(base_url=base_url, api_key='lm-studio')
 
 
 async def generate_title(
@@ -100,7 +58,7 @@ async def generate_title(
     model = _get_model()
 
     response = await asyncio.wait_for(
-      client.messages.create(
+      client.chat.completions.create(
         model=model,
         max_tokens=50,
         messages=[
@@ -119,7 +77,7 @@ Title:''',
     )
 
     # Extract title from response
-    title = response.content[0].text.strip()
+    title = response.choices[0].message.content.strip()
 
     # Clean up: remove quotes, limit length
     title = title.strip('"\'')
